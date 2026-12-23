@@ -1174,6 +1174,8 @@ magpie.plugin("sessions", (ctx) => {
       const byId = new Map(list.map((s) => [s.id, s]));
       for (let p = byId.get(byId.get(id)?.parent_session), n = 0; p && n < MAX_DEPTH; p = byId.get(p.parent_session), n++) subsOpen.add(p.agent + "/" + p.id);
     }
+    // rank before grouping, so merged paths keep the backend order
+    const rank = new Map(list.map((s, i) => [s, i]));
     const groups = new Map();
     for (const s of list) {
       if (rootOf.has(s.id)) continue;
@@ -1200,7 +1202,7 @@ magpie.plugin("sessions", (ctx) => {
     const all = [...groups].filter(([k]) => !scratch(k) && k !== DRAFTS);
     const rest = [...groups].filter(([k]) => scratch(k));
     const temp = groups.get(DRAFTS);
-    const tops = folderTree(all), restTops = folderTree(rest);
+    const tops = folderTree(all, rank), restTops = folderTree(rest, rank);
     openTo.clear();
     if (all.length || temp) {
       const box = el("div", "list sm-folders");
@@ -1263,7 +1265,7 @@ magpie.plugin("sessions", (ctx) => {
   function leafOf(cwd, items, order) {
     return { key: cwd, path: cwd, items, kids: [], members: items, order, up: null, depth: 0 };
   }
-  function folderTree(entries) {
+  function folderTree(entries, rank) {
     const home = data?.home ? keyOf(data.home) : "";
     const root = { kids: new Map() };
     const loose = [];
@@ -1286,7 +1288,6 @@ magpie.plugin("sessions", (ctx) => {
       n.cwd ??= cwd;
       n.items.push(...items);
     });
-    const rank = new Map(entries.flatMap(([, items]) => items).map((s, i) => [s, i]));
     const byOrder = (a, b) => a.order - b.order;
     const row = (n, kids) => {
       if (n.mixed) n.items.sort((a, b) => rank.get(a) - rank.get(b));
