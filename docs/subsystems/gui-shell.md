@@ -1690,7 +1690,10 @@ folders over it (and any `/home/<name>` or `/Users/<name>`, on a drive,
 in WSL's `/mnt` or behind `\\wsl$\<distro>`) are never a row over others:
 their folders stand at the top, as before. A row counts and selects every
 session under it. Paths compare as Windows does a drive's (either slash,
-any case). Open and shut are kept by key (`opened`) while the agent is
+any case). Sessions in a folder keep the API's order even when several
+spellings of its path merge, including the order of equal last-activity
+times (`sessions-folder-order.test.cjs`, #11175).
+Open and shut are kept by key (`opened`) while the agent is
 shown; a folder opened for a session (the first draw, a session opened
 from elsewhere, a relocation, through `openTo`) opens every folder over
 it. A fold toggled from the keyboard keeps the focus. See
