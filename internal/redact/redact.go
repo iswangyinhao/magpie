@@ -330,7 +330,7 @@ var rules = append([]rule{
 	// has it: apikey 为 …, token 是 …, API Key：… (CyberCaius on Discord).
 	// password = … and API_KEY: … in a config are the SECRET rule's above.
 	{kind: "SECRET", re: lazyre.New(`(?i)(?:` + secretNames.pattern() + `|pwd|api[ ]key|access[ ]key|secret[ ]key|key|\bpin(?:[ ]?code)?)` + quote +
-		`[ \t]*(?:[为為是][ \t]*[:：]?|：)[ \t]*(?:\\?["'“「])?(` + secretCh + `{3,}[A-Za-z0-9_\-/+=~!@#%^&*])`),
+		`[ \t]*(?:[为為是][ \t]*[:：]?|：)[ \t]*(?:\\?["'“「])?(` + secretCh + `{3,}[A-Za-z0-9_\-/+=~!@#$%^&*])`),
 		fold: cjkCopulas, back: 24, ahead: 260, at: keyAt, field: true},
 
 	{kind: "EMAIL", re: lazyre.New(`[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}`), markers: []string{"@"}, bound: alnum + "_%+-", ok: realEmail, at: emailAt, cat: catPersonal},
@@ -417,7 +417,7 @@ func lowerAll(names []string) []string {
 // cjkNamed is a value after one of names: after ：, :, =, 为, 為, 是, は
 // or 는, quoted or not, or after nothing but a space.
 func cjkNamed(names []string) *lazyre.RE {
-	return lazyre.New(`(?i)(?:` + strings.Join(names, "|") + `)[ \t]*(?:[:：=][ \t]*|[为為是][ \t]*[:：]?[ \t]*|は[ \t]*|는[ \t]*)?(?:\\?["'“「])?(` + secretCh + `{3,63}[A-Za-z0-9_\-/+=~!@#%^&*])`)
+	return lazyre.New(`(?i)(?:` + strings.Join(names, "|") + `)[ \t]*(?:[:：=][ \t]*|[为為是][ \t]*[:：]?[ \t]*|は[ \t]*|는[ \t]*)?(?:\\?["'“「])?(` + secretCh + `{3,63}[A-Za-z0-9_\-/+=~!@#$%^&*])`)
 }
 
 // fieldNames are what a field that holds a secret is called: a pattern for
@@ -471,7 +471,7 @@ const (
 	// in JSON written inside a string
 	quote = `(?:\\?["'])?`
 	// secretCh are the characters of a secret's value
-	secretCh = `[A-Za-z0-9_\-./+=~!@#%^&*]`
+	secretCh = `[A-Za-z0-9_\-./+=~!@#$%^&*]`
 )
 
 // placeholderRe is a placeholder as Mask writes it.
@@ -485,11 +485,18 @@ func HasPlaceholder(s string) bool {
 
 // notAVariable turns away what stands in for a value: ${PASS}, <password>, ****.
 func notAVariable(v string) bool {
-	if strings.ContainsAny(v[:1], "$%{<[*") {
+	if v == "" || strings.ContainsAny(v[:1], "%{<[*") {
+		return false
+	}
+	if v[0] == '$' && (dollarVariable.MatchString(v) || strings.HasPrefix(v, "${") || strings.HasPrefix(v, "$(")) {
 		return false
 	}
 	return strings.Trim(v, "*xX.") != ""
 }
+
+// A dollar sign alone does not make a password a variable reference.
+// Keep shell names, positional parameters and PowerShell scoped names.
+var dollarVariable = lazyre.New(`^\$(?:(?:[A-Za-z_][A-Za-z0-9_]*:)?[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!\-])$`)
 
 // keyValue is a key's or a token's value, not a word or a number: letters
 // and digits both, or 16 characters or more that aren't all digits. token 是

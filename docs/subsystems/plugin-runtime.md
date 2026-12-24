@@ -263,6 +263,11 @@ failure policy, in [`internal/gwmw`](../../internal/gwmw/gwmw.go):
 | `gwmw.Teller` | What a masker can say besides masking: `JSONHits` and `TextHits` mask as `JSON` and `Text` do and also return each placeholder made or reused (`Hit`: placeholder, kind, finder, head, length), and `Value` is what a placeholder stood for while this masker remembers it. Optional: the gateway records a request's masking only when the served masker is one (`masking.Masker` is), and Settings → Privacy & Security's records and values need it; a masker without it masks the same and leaves no record. | [`gwmw.go`](../../internal/gwmw/gwmw.go), [`masked.go`](../../internal/gateway/masked.go), [`masking.go`](../../internal/masking/masking.go) |
 | `plugins/redact` | Requires `settings` and `gateway`, Essential. Apply serves `masking.Masker`, which reads settings.json on each call and masks with `internal/redact` as before (it lives in `internal/masking` because `settings` imports `redact`). `InUse` is `masking.Wanted`: *Mask secrets*, *Mask personal data* or a word of the user's own; settings.json that can't be read is an error, so it stays on. Since it is in use whenever masking is asked for, it can only be off while nothing is; the 503 is for a refresh not yet seen or a plugins.yml edited by hand. | [`redact.go`](../../plugins/redact/redact.go), [`masking.go`](../../internal/masking/masking.go) |
 
+Password rules mask dollar signs as part of literal values, including a leading
+or trailing dollar sign. Shell and PowerShell variable references (`$DB_PASS`,
+`${DB_PASS}`, `$env:DB_PASS`) remain readable; a dollar prefix alone does not
+make a value a reference (`redact.notAVariable`, `dollar_password_test.go`, #11298).
+
 *China's Unified Social Credit Codes* in Settings → Privacy & Security is an opt-in
 kind under *Mask personal data* (`redactKinds.uscc`). It replaces the
 code after an explicit label in text or in a named string field owned by a
