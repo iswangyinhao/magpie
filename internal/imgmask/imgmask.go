@@ -154,6 +154,7 @@ func Mask(typ, data string, o redact.Options) Result {
 	if len(boxes) == 0 {
 		return r
 	}
+	boxes = mergePatches(lines, boxes)
 	key := outKey(sum, boxes)
 	if out, ok := outs.get(key); ok {
 		r.Type, r.Data = out.typ, out.data
@@ -479,6 +480,42 @@ func patchesOf(lines []Line, pos []at, text string, p redact.Place) []patch {
 		out[widest].label = p.Hit.Placeholder
 	}
 	return out
+}
+
+// mergePatches paints a value read by more than one language once. A
+// word read in two parts by one recognizer can be read whole by another;
+// keep the larger region and its label, the earlier label on a tie.
+// Non-nested boxes stay separate, including values beside each other or
+// on different lines. No language's detection is dropped from the mask.
+func mergePatches(lines []Line, boxes []patch) []patch {
+	for i := 0; i < len(boxes); i++ {
+		for j := i + 1; j < len(boxes); {
+			a, b := boxes[i], boxes[j]
+			if !a.box.In(b.box) && !b.box.In(a.box) {
+				j++
+				continue
+			}
+			if a.label == "" || b.label != "" && b.box.Dx() > a.box.Dx() {
+				a.label = b.label
+			}
+			if b.box.Min.X < a.box.Min.X {
+				a.guessLo = b.guessLo
+			} else if b.box.Min.X == a.box.Min.X {
+				a.guessLo = a.guessLo && b.guessLo
+			}
+			if b.box.Max.X > a.box.Max.X {
+				a.guessHi = b.guessHi
+			} else if b.box.Max.X == a.box.Max.X {
+				a.guessHi = a.guessHi && b.guessHi
+			}
+			a.box = a.box.Union(b.box)
+			a.lo, a.hi = room(lines, a.box)
+			boxes[i] = a
+			boxes = append(boxes[:j], boxes[j+1:]...)
+			j = i + 1 // a larger read may contain an earlier, separate part
+		}
+	}
+	return boxes
 }
 
 // room is how far box may be widened to the left (lo) and to the right

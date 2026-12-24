@@ -118,16 +118,20 @@ func (c edgeCard) drawn(t testing.TB) (m, bare *image.RGBA, data string) {
 func (c edgeCard) valuePatch(t testing.TB, lines []Line) (patch, bool) {
 	t.Helper()
 	text, pos := textOf(lines)
+	var ps []patch
 	for _, p := range redact.Drawn(text, both) {
 		if strings.Contains(alike(text[p.Start:p.End]), alike(c.value[1:8])) {
-			ps := patchesOf(lines, pos, text, p)
-			if len(ps) != 1 {
-				t.Fatalf("%s: the password is in %d boxes", c.name, len(ps))
-			}
-			return ps[0], true
+			ps = append(ps, patchesOf(lines, pos, text, p)...)
 		}
 	}
-	return patch{}, false
+	ps = mergePatches(lines, ps)
+	if len(ps) == 0 {
+		return patch{}, false
+	}
+	if len(ps) != 1 {
+		t.Fatalf("%s: the password is in %d separate regions", c.name, len(ps))
+	}
+	return ps[0], true
 }
 
 // leaves is how many pixels of the value's ink r doesn't cover.

@@ -228,6 +228,7 @@ func TestMaskShortValueRealReaders(t *testing.T) {
 						ps = append(ps, patchesOf(lines, pos, before, p)...)
 					}
 				}
+				ps = mergePatches(lines, ps)
 				if len(ps) != 1 {
 					t.Fatalf("%vpx: the password is in %d boxes in\n%s", size, len(ps), before)
 				}
@@ -247,8 +248,9 @@ func TestMaskShortValueRealReaders(t *testing.T) {
 				}
 				var ph string
 				for _, h := range r.Hits {
-					if h.Len == len(fakePassword) {
+					if h.Placeholder == ps[0].label {
 						ph = h.Placeholder
+						break
 					}
 				}
 				if ph == "" {
@@ -269,8 +271,10 @@ func TestMaskShortValueRealReaders(t *testing.T) {
 							t.Errorf("%vpx, %s: %q is read in the masked image:\n%s", size, ph, v, after)
 						}
 					}
+					// Windows reads some labels in lower case on the original
+					// card too; compare them as OCR look-alikes, as above.
 					for _, v := range []string{"Password", "User", "root", "Protocol"} {
-						if !strings.Contains(after, v) {
+						if !strings.Contains(alike(after), alike(v)) {
 							t.Errorf("%vpx, %s: %q isn't read any more:\n%s", size, ph, v, after)
 						}
 					}
