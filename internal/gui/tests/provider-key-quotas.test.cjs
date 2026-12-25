@@ -10,8 +10,10 @@
 //   per-window cap click posting provider/windowcap, Left vs Used mode)
 // - Single-key OpenCode Go (unnamed single card, skeleton-to-live arrival,
 //   single-key refresh with no user param, error state, balance-only relay
-//   untouched, Usage feature disabled sends no request and draws no meters)
-// In Chromium and WebKit, all five languages, 1100px and 420px wide.
+//   shown, Usage feature disabled sends no request and draws no meters)
+// - #11128 (Tericerice): vendor-read balances match each key, including zero
+//   and stale readings, without assigning an ambiguous provider total to a key.
+// In Chromium and WebKit, all six languages, 1100px and 420px wide.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -67,7 +69,15 @@ function makeProviders() {
     keyList: [{ id: "kr", name: "Paygo", masked: "sk-…rel", active: true, on: true, usageCap: false }],
     balanceToken: { takes: false, set: false }, proxy: "",
   };
-  return { providers: [goMulti, goSingle, goErr, relay], presets: [], excluded: [], gateway: { running: true, window: true } };
+  const relayMulti = {
+    ...relay, id: "relay-multi", name: "Multi-key Balance Relay",
+    keyList: [
+      { id: "r1", name: "Primary", masked: "sk-…r1", active: true, on: true },
+      { id: "r2", name: "Secondary", masked: "sk-…r2", on: true },
+      { id: "r3", name: "Unread", masked: "sk-…r3", on: true },
+    ],
+  };
+  return { providers: [goMulti, goSingle, goErr, relay, relayMulti], presets: [], excluded: [], gateway: { running: true, window: true } };
 }
 
 function makeQuotas() {
@@ -104,6 +114,9 @@ function makeQuotas() {
       provider: "relay", name: "Balance Relay", icon: "generic",
       windows: [], balance: "$12.50",
     },
+    { provider: "relay-multi", kind: "balance", key: "r1", user: "Primary", balance: "$8.25" },
+    { provider: "relay-multi", kind: "balance", key: "r2", user: "Secondary", balance: "$0.00", asOf: earlier(1) },
+    { provider: "relay-multi", kind: "balance", balance: "$999.00" },
   ];
 }
 
@@ -160,14 +173,14 @@ function serve({ lang, quotaLeft = true, featuresOff = [], holdQuotas = null, lo
   };
 }
 
-const LANGS = ["en", "zh", "zh-TW", "ja", "de"];
+const LANGS = ["en", "zh", "zh-TW", "ja", "de", "ko"];
 const ENGINES = process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"];
 
 for (const engine of ENGINES) {
   for (const lang of LANGS) {
     for (const width of [1100, 420]) {
-      test(`${engine} ${lang} ${width}px: OpenCode Go key rows show 5h/7d/Month meters, refresh in sync with quotas, and support per-window caps`, async (t) => {
-        const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+      test(`${engine} ${lang} ${width}px: key rows show plan meters and per-key balances, refresh in sync with quotas, and support per-window caps`, async (t) => {
+        const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
         t.after(() => browser.close());
         const page = await (await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" })).newPage();
         page.setDefaultTimeout(5000);
@@ -237,19 +250,33 @@ for (const engine of ENGINES) {
         await page.waitForFunction(() => document.querySelectorAll('.editor .accts.keys .acc[data-account-id="k1"] .aq-own').length === 1);
         assert.deepEqual(log.windowCaps, [{ id: "opencode-go", account: "k1", window: "5 hours", cap: 60 }]);
 
+        // Balance cards use the same account rows without creating plan meters.
+        await page.locator(".editor .ed-cancel").click();
+        await page.locator('#providers .row.provider[data-id="relay-multi"]').click();
+        await row("r1").locator(".aq .aq-none").waitFor();
+        assert.match(await row("r1").locator(".aq").textContent(), /\$8\.25/);
+        assert.match(await row("r2").locator(".aq").textContent(), /\$0\.00/);
+        assert.equal(await row("r2").locator(".aq.stale .aq-asof").count(), 1);
+        assert.equal(await row("r3").locator(".aq").count(), 0);
+        assert.equal(await page.locator(".editor .accts.keys .aq-w").count(), 0);
+        assert.equal(await page.locator(".editor .accts.keys").evaluate((list) => list.scrollWidth <= list.clientWidth + 1), true);
+        await row("r1").locator(":scope > .quota-refresh").click();
+        assert.deepEqual(log.refreshes.at(-1), { provider: "relay-multi", user: "Primary" });
+        assert.equal(await page.evaluate(() => quotas.find((q) => q.provider === "relay-multi" && q.key === "r1")?.balance), "$8.25");
         assert.deepEqual(errors, []);
       });
     }
   }
 
   test(`${engine}: single-key skeleton->live arrival, single-key refresh, error card, balance-only relay, and Usage feature off`, async (t) => {
-    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
+    const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
     t.after(() => browser.close());
 
     // 1. Skeleton while quotas loads, then swaps to live meters + single-key refresh + error card + balance-only relay
     await t.test("skeleton to live, single-key refresh, error state, balance relay", async () => {
       const page = await (await browser.newContext({ viewport: { width: 960, height: 760 }, reducedMotion: "reduce" })).newPage();
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       let releaseQuotas;
@@ -282,14 +309,16 @@ for (const engine of ENGINES) {
       assert.equal(await errRow.locator(".aq").getAttribute("title"), "this key has no OpenCode Go subscription");
       assert.match(await errRow.locator(".aq .aq-none").textContent(), /No OpenCode Go on this key/);
 
-      // Close error, open balance-only relay -> no .aq meters and no refresh button
+      // Close error, open balance-only relay -> existing balance and refresh, no meters
       await page.locator(".editor .ed-cancel").click();
       await page.locator('#providers .row.provider[data-id="relay"]').click();
       const relRow = page.locator('.editor .accts.keys .acc[data-account-id="kr"]');
       await relRow.waitFor();
-      await page.waitForTimeout(200);
-      assert.equal(await relRow.locator(".aq").count(), 0);
-      assert.equal(await relRow.locator(":scope > .quota-refresh").count(), 0);
+      await relRow.locator(".aq .aq-none").waitFor();
+      assert.match(await relRow.locator(".aq").textContent(), /Balance \$12\.50/);
+      assert.equal(await relRow.locator(".aq .aq-w").count(), 0);
+      await relRow.locator(":scope > .quota-refresh").click();
+      assert.deepEqual(log.refreshes.at(-1), { provider: "relay", user: "" });
       assert.deepEqual(errors, []);
     });
 
@@ -297,6 +326,7 @@ for (const engine of ENGINES) {
     await t.test("Usage feature disabled", async () => {
       const page = await (await browser.newContext({ viewport: { width: 960, height: 760 }, reducedMotion: "reduce" })).newPage();
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(60000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       const log = {};
@@ -308,6 +338,10 @@ for (const engine of ENGINES) {
       assert.equal(await page.locator(".editor .accts.keys .aq").count(), 0);
       assert.equal(await page.locator(".editor .accts.keys .quota-refresh").count(), 0);
       assert.deepEqual(log.quotaGets, []);
+      await page.locator(".editor .ed-cancel").click();
+      await page.locator('#providers .row.provider[data-id="relay"]').click();
+      await page.locator('.editor .accts.keys .acc[data-account-id="kr"]').waitFor();
+      assert.equal(await page.locator(".editor .accts.keys .aq, .editor .accts.keys .quota-refresh").count(), 0);
       assert.deepEqual(errors, []);
     });
   });

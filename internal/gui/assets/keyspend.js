@@ -223,15 +223,15 @@ function keySpendLine(k) {
   return line;
 }
 
-// A key's plan allowance from Usage/Routing's shared quotas array (OpenCode Go,
-// GLM Coding Plan, Kimi Code, MiniMax, etc., #10768): drawn with the same
-// accountQuota() meters, per-window cap picker, and refresh button that Codex
+// A key's balance or plan allowance from Usage/Routing's shared quotas array
+// (OpenCode Go, GLM Coding Plan, Kimi Code, MiniMax, etc., #10768, #11128):
+// drawn with the same accountQuota() meters, per-window cap picker, and refresh button that Codex
 // and Claude account rows use.
 const keyQuotaWatched = new WeakSet();
 function keyQuotaCard(p, k) {
   if (featuresOff.has("usage") || !Array.isArray(quotas)) return null;
-  const mine = quotas.filter((q) => !q.from && q.provider === p.id && (!q.kind || q.kind === "plan")
-    && (q.windows?.length || (k.usageCap && q.error && !q.balance && !q.balanceParts?.length)));
+  const mine = quotas.filter((q) => !q.from && q.provider === p.id && (!q.kind || q.kind === "plan" || q.kind === "balance")
+    && (q.balance || q.windows?.length || (k.usageCap && q.error && !q.balanceParts?.length)));
   if (!mine.length) return null;
   const pick = (list) => list.find((q) => q.windows?.length) || list[0] || null;
   const byKey = mine.filter((q) => q.key === k.id);

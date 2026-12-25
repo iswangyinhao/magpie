@@ -45,6 +45,17 @@ This changes display only: balance fields do not create routing windows.
 [`balance-time.test.cjs`](../../internal/gui/tests/balance-time.test.cjs)
 covers the editor's help and keeping the suffix through Check balance and Save.
 
+The provider editor's API-key rows show vendor-read balances from the same
+`quotas` list as Usage, alongside plan allowances (`keyQuotaCard` in
+[`keyspend.js`](../../internal/gui/assets/keyspend.js), #11128). Matching uses
+the key's id first, then a unique displayed name; an unnamed card is shown
+only for a single key or the sole enabled key. An ambiguous provider total
+is left off the key rows. The existing account quota display keeps zero
+balances and stale-reading times, and its refresh reads the matching card.
+Turning Usage off hides these readings and sends no quota request.
+[`provider-key-quotas.test.cjs`](../../internal/gui/tests/provider-key-quotas.test.cjs)
+covers balances, plan windows, matching and refresh in both browser engines.
+
 Balance-only cards and API keys keep their readings in `balance-history.json`
 and use [`balanceTrend`](../../internal/provider/balance_history.go) to fit
 the decline since the last top-up within seven days. All readings remain in
